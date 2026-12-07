@@ -1,0 +1,16 @@
+[Unit]
+Description=IF-follow paper trading daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@ROOT@/app
+Environment=PYTHONUNBUFFERED=1
+Environment=IF_WEB=@ROOT@/www
+ExecStart=@ROOT@/.venv/bin/python @ROOT@/app/daemon.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

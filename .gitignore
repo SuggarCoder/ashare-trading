@@ -1,0 +1,9 @@
+.venv/
+.env
+app/data/
+www/
+run/
+__pycache__/
+*.pyc
+*.log
+seed/panel/panel.npz

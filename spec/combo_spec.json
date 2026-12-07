@@ -1,0 +1,65 @@
+{
+ "fixed": "2026-12-02",
+ "status": "deployed on the paper server as the main account (page /if-follow/): 5 names from 2026-12-02, 20 names from 2026-12-03 midday; 510500 kept as the control account; candidate, not validated",
+ "decided_by_user": "全部历史+每半年重训,使用组合,接上数据",
+ "timing": "entry and exit are those of output/live_spec.json (IF signal, level gate, next 5-min bar close; sell at the open after 510500 closes below its 5-day MA)",
+ "selection": {
+  "universe": "SH60/SZ00/SZ30, >=100 valid daily returns in the prior 120 days, not ST, 20-day median turnover >= 30M CNY",
+  "features": "prior-day only; z-scored across the universe, clipped at +-3",
+  "pool": "top 50 by the 4-feature mean score (beta120, vol60, log turnover20, ret20)",
+  "pick": "the 20 pool names with the highest tail probability (11-feature logistic for a 5-day return >= +20%), equal weight; 5 names until 2026-12-03",
+  "replace": "a name with no trade, at limit-up, or with too thin an order book at the entry bar is replaced by the next one in the list",
+  "weights": "equal"
+ },
+ "refit": {
+  "window": "expanding, every 3rd trading day from 2010-07-01",
+  "schedule": "first trading day of January and July",
+  "embargo": "a training row needs its 5-day label finished before the refit date",
+  "models": "output/combo_models/model_<refit date>.json, written once and then reused"
+ },
+ "data": "server: MySQL database iffollow (daily, st_flag, stock, model, combo_list); history to 2026-12-02 loaded from the research panel, later days from the Sina quote snapshot after the close (official previous close, real turnover). Local research tree: data/live_ext.parquet (Tencent bars)",
+ "run": "server: live/nightly.py, started by the daemon after the close; local: python scripts/live_combo.py",
+ "backtest": {
+  "sample": "84 gated signal trades 2017-05..2025-07, every prediction out of sample, cost 0.30% round trip",
+  "per_trade_pct": 1.83,
+  "etf_per_trade_pct": 1.0,
+  "diff_ci95": [
+   0.31,
+   1.46
+  ],
+  "cagr_pct": 17.7,
+  "sharpe": 1.41,
+  "maxdd_pct": -11.7,
+  "vs_top5_per_trade": {
+   "diff_pct": -0.11,
+   "ci95": [
+    -0.6,
+    0.36
+   ]
+  },
+  "weak": "loses to 510500 in 2017; about 45% of the lead comes from the best 3 trades; half of the trades do not make money; a +10% cap per name removes the lead over 510500 for every variant",
+  "source": "scripts/combo_broad.py, output/combo_broad.log"
+ },
+ "do_not": "change pool size, number of names, features or the refit rule on live results (the 2026-12-03 change of the number of names came from the backtest study, not from live results)",
+ "fills": "last price at the close of the entry bar, the first 20 names of the list that traded today and are not at limit-up; each name gets (cash left) / (names still to buy) in whole lots of 100, 0.15% per side; sell at the open after 510500 closes below MA5, a name opening at its lower limit is sold at that close, a suspended name when it reopens",
+ "changed_2026-12-03": {
+  "what": "number of names 5 -> 20; model, features, pool and refit rule unchanged",
+  "asked_by_user": "做成买20只版本,修复远端服务器账本,数据同步到服务器,不用保留买5只的版本",
+  "why": "the lead of the top 5 over 510500 rested on a few names (scripts/combo_concentration.py); scripts/combo_broad.py: with 20 names the per-trade mean is about the same and single-name luck is diluted",
+  "honest_note": "the choice rule written before the run picked \"top 50 by the mean score\"; the 20-name tail version was the runner-up and was chosen after seeing the results",
+  "ledger": "both restated trades (2026-11-23, 2026-11-27) recomputed with 20 names on 2026-12-03; the 5-name ledger is kept only in backups (server *.bak-20261203-top5, local live/*_v2_top5.*)"
+ },
+ "backtest_top5_before_2026-12-03": {
+  "sample": "84 gated signal trades 2017-05..2025-07, every prediction out of sample, cost 0.30% round trip",
+  "per_trade_pct": 1.94,
+  "etf_per_trade_pct": 1.0,
+  "diff_ci95": [
+   0.18,
+   1.9
+  ],
+  "cagr_pct": 18.4,
+  "sharpe": 1.2,
+  "maxdd_pct": -13.4,
+  "weak": "loses to 510500 in 2017, 2018 and 2025; break-even with 510500 near 1.4% round-trip cost; profit concentrated in a few names; the IF signal itself is unproven"
+ }
+}

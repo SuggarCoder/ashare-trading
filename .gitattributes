@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.sh text eol=lf
+seed/** -text
+app/sim_fixture.json -text

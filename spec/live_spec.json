@@ -1,0 +1,73 @@
+{
+ "frozen": "2026-11-04",
+ "status": "candidate, not validated; alert only, user decides each trade",
+ "count_from": "2026-11-05; 2026-11-04 shaped the design and does not count",
+ "signal": {
+  "source": "IF front contract 5-min bars, price and open interest only",
+  "window": [
+   "13:05",
+   "14:30"
+  ],
+  "rule": "z30>=T and oi30>=T, first fire of the day; T = the yearly rolling threshold (see threshold)",
+  "z30": "sum of last 6 bar log returns / (sig*sqrt(6)); sig = RMS of 5-min returns over the prior 20 days, excluding 09:35 and 09:40 bars and today",
+  "oi30": "sum of last 6 bar OI changes / (soi*sqrt(6)); soi = RMS of 5-min OI changes over the same days",
+  "no_alert": "price surge without the OI condition"
+ },
+ "level_gate": {
+  "index": "000905",
+  "level": "share of the past 1000 index closes below the prior close",
+  "high_above": 0.6667,
+  "size": {
+   "high": "no entry, label the alert",
+   "mid": 1.0,
+   "low": 1.0
+  }
+ },
+ "trade": {
+  "etf": "510500",
+  "entry": "close of the next 5-min bar, only when flat",
+  "exit": "510500 close below its 5-day MA including that day, sell next open"
+ },
+ "backtest": {
+  "sample": "2015-01 to 2026-10, entry mostly estimated, cost 0.10% round trip",
+  "cagr_pct": 6.44,
+  "sharpe": 0.83,
+  "maxdd_pct": -10.74,
+  "trades": 84,
+  "note": "picked post hoc; exit-sensitive (MA10-30 Sharpe 0.27-0.34); working Sharpe guess 0.4-0.6"
+ },
+ "do_not": "retune the 4% share, the 1000-session window, the time window or the exit on live results",
+ "overlap": "same ETF and exit as intraday_surge track A (W500 to 510500); do not count the two as independent evidence",
+ "threshold": {
+  "method": "on the first session of each year: the value reached by the daily signal strength on 4% of the previous 1000 sessions (the 40th largest of 1000), kept for the whole year; daily strength = the largest min(z30, oi30) over the 13:05-14:30 bars; no return is used",
+  "by_year": {
+   "2026": 2.719,
+   "2027": "set on the first session of 2027 (2.845 from the data to 2026-12-04)"
+  },
+  "history": "live/strength_seed.json (research series to 2026-12-04); afterwards the daemon stores each day in its strength table",
+  "fallback": "the fixed 2.191 when fewer than 500 earlier sessions are on record",
+  "changed": "2026-12-04 (Beijing), on the user's decision ('就做成按年滚动4%'): fixed 2.191 -> yearly rolling 4%. Reason: the fixed value came from a 4% target on 2015-2019 and now fires on about 7% of sessions; method change, not a retune on live results. Both live signals so far (2026-11-23, 2026-11-27) pass 2.719, so the paper ledger is unchanged.",
+  "previous": {
+   "value": 2.191,
+   "spec": "output/live_spec_v1_fixed2191.json",
+   "code": "live/*_v3_fixed2191.py"
+  },
+  "backtest_510500_2017_05_to_2026_10": {
+   "yearly_rolling_4pct": {
+    "trades": 76,
+    "per_trade_pct": 0.91,
+    "cagr_pct": 7.1,
+    "sharpe": 0.84,
+    "maxdd_pct": -9.1
+   },
+   "fixed_2191": {
+    "trades": 84,
+    "per_trade_pct": 0.93,
+    "cagr_pct": 8.1,
+    "sharpe": 0.92,
+    "maxdd_pct": -10.7
+   },
+   "note": "not distinguishable (Sharpe difference -0.09, interval -0.36..+0.15); 3%..8% targets are a plateau; working Sharpe guess 0.4-0.6 after selection"
+  }
+ }
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=IF-follow status page
+After=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@ROOT@/www
+ExecStart=@ROOT@/.venv/bin/python -m http.server @PORT@ --bind 0.0.0.0 --directory @ROOT@/www
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
