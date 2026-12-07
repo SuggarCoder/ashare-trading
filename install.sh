@@ -14,8 +14,16 @@ command -v "$PY" >/dev/null || { echo "python3 not found. Debian/Ubuntu: sudo ap
 "$PY" - <<'P' || { echo "Python 3.9 or newer is required"; exit 1; }
 import sys; print(sys.version.split()[0]); sys.exit(0 if sys.version_info >= (3, 9) else 1)
 P
+SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
 if [ ! -x .venv/bin/python ]; then
-  "$PY" -m venv .venv || { echo "could not create a virtual environment. Debian/Ubuntu: sudo apt install -y python3-venv"; exit 1; }
+  if ! "$PY" -m venv .venv >/dev/null 2>&1; then
+    rm -rf .venv
+    command -v apt-get >/dev/null || { echo "could not create a virtual environment: install the venv module of your Python, then run this again"; exit 1; }
+    echo "the venv module is missing: installing python3-venv with apt"
+    $SUDO apt-get update -qq || true
+    $SUDO apt-get install -y -qq python3-venv
+    "$PY" -m venv .venv
+  fi
 fi
 .venv/bin/python -m pip install -q --upgrade pip
 .venv/bin/python -m pip install -q -r requirements.txt
@@ -50,9 +58,9 @@ say "7/8 first stock list"
 say "8/8 services"
 if [ "${NO_SYSTEMD:-0}" != 1 ] && command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then
   for u in if-follow if-follow-web; do
-    sed -e "s#@ROOT@#$ROOT#g" -e "s#@USER@#$(id -un)#g" -e "s#@PORT@#$PORT#g" deploy/$u.service.tmpl | sudo tee /etc/systemd/system/$u.service >/dev/null
+    sed -e "s#@ROOT@#$ROOT#g" -e "s#@USER@#$(id -un)#g" -e "s#@PORT@#$PORT#g" deploy/$u.service.tmpl | $SUDO tee /etc/systemd/system/$u.service >/dev/null
   done
-  sudo systemctl daemon-reload; sudo systemctl enable -q if-follow if-follow-web; sudo systemctl restart if-follow if-follow-web; sleep 3
+  $SUDO systemctl daemon-reload; $SUDO systemctl enable -q if-follow if-follow-web; $SUDO systemctl restart if-follow if-follow-web; sleep 3
   systemctl is-active if-follow if-follow-web || true
   echo "logs: journalctl -u if-follow -f"
 else
