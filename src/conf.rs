@@ -55,3 +55,12 @@ pub fn seed_dir() -> PathBuf {
 pub fn port() -> u16 {
     setting("IF_PORT").and_then(|x| x.parse().ok()).unwrap_or(8088)
 }
+
+/// Console line for the daemon. A closed or full output (journal restarted, log disk full) must never stop the trading loop, so write errors are dropped.
+pub fn say(msg: &str) {
+    use std::io::Write;
+    let out = std::io::stdout();
+    let mut o = out.lock();
+    let _ = writeln!(o, "{msg}");
+    let _ = o.flush();
+}

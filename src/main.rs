@@ -41,6 +41,16 @@ fn done(r: conf::R<()>, what: &str) -> i32 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rest: &[String] = if args.is_empty() { &[] } else { &args[1..] };
+    // one-shot commands end quietly when their output is cut short (`| head`); the daemon keeps ignoring the signal
+    #[cfg(unix)]
+    if args.first().map(|s| s.as_str()) != Some("daemon") {
+        extern "C" {
+            fn signal(sig: i32, handler: usize) -> usize;
+        }
+        unsafe {
+            signal(13, 0); // SIGPIPE, SIG_DFL
+        }
+    }
     let code = match args.first().map(|s| s.as_str()).unwrap_or("help") {
         "daemon" => bot::run(),
         "nightly" => nightly::run(rest),

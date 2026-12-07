@@ -8,12 +8,12 @@ pub fn spawn(web: PathBuf, port: u16) {
     std::thread::spawn(move || loop {
         match TcpListener::bind(("0.0.0.0", port)) {
             Ok(l) => {
-                println!("page served on port {port}");
+                crate::conf::say(&format!("page served on port {port}"));
                 for s in l.incoming().flatten() {
                     let _ = handle(s, &web);
                 }
             }
-            Err(e) => eprintln!("page port {port} unavailable ({e}), trying again in 60 s"),
+            Err(e) => crate::conf::say(&format!("page port {port} unavailable ({e}), trying again in 60 s")),
         }
         std::thread::sleep(Duration::from_secs(60));
     });

@@ -136,7 +136,7 @@ impl Bot {
     pub fn log(&self, kind: &str, msg: &str) {
         let t = Bj::now().stamp();
         if !self.quiet {
-            println!("{t} {kind} {msg}");
+            conf::say(&format!("{t} {kind} {msg}"));
         }
         let _ = self.c.execute("insert into events values(?,?,?)", params![t, kind, msg]);
     }
@@ -156,7 +156,7 @@ impl Bot {
     fn page(&self) {
         if let Err(e) = page::write(&self.c, &self.web) {
             if !self.quiet {
-                println!("{} warn page not written: {e}", Bj::now().stamp());
+                conf::say(&format!("{} warn page not written: {e}", Bj::now().stamp()));
             }
         }
     }
@@ -776,7 +776,7 @@ impl Bot {
             Ok(q) => q,
             Err(e) => {
                 let f = format!("{hms} quote error {e}");
-                println!("{f}");
+                conf::say(&f);
                 self.fault = Some(f);
                 self.nap(POLL);
                 return Ok(());
@@ -826,13 +826,13 @@ impl Bot {
 pub fn run() -> i32 {
     let web = conf::web_dir();
     if let Err(e) = std::fs::create_dir_all(&web) {
-        eprintln!("cannot create {}: {e}", web.display());
+        conf::say(&format!("cannot create {}: {e}", web.display()));
         return 1;
     }
     let mut bot = match Bot::open(&conf::live_db(), &web, Box::new(crate::net::Live::new()), false) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("cannot open the database {}: {e}", conf::live_db().display());
+            conf::say(&format!("cannot open the database {}: {e}", conf::live_db().display()));
             return 1;
         }
     };
