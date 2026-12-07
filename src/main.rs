@@ -18,7 +18,7 @@ const HELP: &str = "if-follow <command>
                      --stored  build the list from the data on hand     --force  rebuild
                      --asof DATE  print the list for a past day          --refit-check  compare a refit with the stored model
   status             what the daemon is doing right now
-  selftest           simulated sessions, no network (47 checks)
+  selftest           simulated sessions, no network (56 checks)
 
   load-panel [DIR]   one-time load of the stock panel from seed/panel
   init-state         one-time load of the signal state from seed/

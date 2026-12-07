@@ -342,6 +342,17 @@ pub fn render(c: &Connection) -> R<String> {
     if stale {
         h.push_str("<div class=\"note bad\">行情已超过 2 分钟没有更新，当前信号和成交暂停。</div>\n");
     }
+    // a basket sale due at today's open that is not booked yet (quote outage or suspended names): say so instead of "next session"
+    let waiting_close: Vec<&str> = if s(&df, "date") == today { df.get("codes").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default() } else { Vec::new() };
+    let overdue = match (cps.as_str(), today) {
+        (Some(p), Some(t)) if p < t && t == now.date().as_str() && hm.as_str() >= "09:31" => pos.keys().filter(|k| !waiting_close.contains(&k.as_str())).count(),
+        _ => 0,
+    };
+    if overdue > 0 {
+        h.push_str(&format!(
+            "<div class=\"note bad\">个股组合今天应按开盘价卖出，还有 {overdue} 只没有记成交（行情没有取到，或个股没有开盘成交）。程序每 30 秒重试一次，成交价仍是当天的开盘价。</div>\n"
+        ));
+    }
     h.push_str("<div class=\"grid\">\n");
     h.push_str(&format!("<div class=\"tile\"><span>个股组合净值（主账户）</span><b>{}</b><span class=\"{}\">{cret:+.2}%（起始 200,000）</span></div>\n", commas(cnav, 2), cls(cret)));
     h.push_str(&format!(

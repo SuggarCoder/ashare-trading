@@ -20,6 +20,7 @@ struct World {
     etf: Vec<(String, f64)>,
     sq: HashMap<String, StockQuote>,
     sq_fail: bool,
+    sq_calls: usize,
 }
 
 struct Fake(Rc<RefCell<World>>);
@@ -29,7 +30,8 @@ impl Feed for Fake {
         Err("no live quotes in the self-test".into())
     }
     fn stock_quotes(&mut self, codes: &[String]) -> R<HashMap<String, StockQuote>> {
-        let w = self.0.borrow();
+        let mut w = self.0.borrow_mut();
+        w.sq_calls += 1;
         if w.sq_fail {
             return Err("quote source down".into());
         }
@@ -469,6 +471,79 @@ fn scenarios(t: &mut T, dump: &mut serde_json::Map<String, Value>) -> R<()> {
     t.session(&mut c6, d1, Some("13:40"), "15:00", 6.5, 1.0)?;
     t.check("high level: basket does not open", cst(&c6)?.pos.is_empty() && cst(&c6)?.pb.is_null() && st(&c6)?.shares == 0 && st(&c6)?.pb.is_null(), String::new());
     t.mode("mid");
+    // c8 quote source down in the first minutes of the sale day (2026-12-07): nothing is sold then, the sale is tried again
+    //    later and still books the official open
+    let (mut c8, _) = t.fresh()?;
+    with_list(&c8, &codes)?;
+    t.etf(6.6);
+    {
+        let mut w = t.world.borrow_mut();
+        w.sq = all(d1, 10.5, 10.0, None);
+        w.sq.insert(codes[1].clone(), sq(d1, 12.0, 10.0, None));
+        w.sq.insert(codes[3].clone(), sq(d1, 0.0, 10.0, Some(0.0)));
+    }
+    c8.open_day(d1)?;
+    x = t.session(&mut c8, d1, Some("13:40"), "15:00", 6.5, 1.0)?;
+    c8.close_day(&x)?;
+    t.check("c8 bought and marked for sale", cst(&c8)?.pos.len() == nk && cst(&c8)?.ps.as_str() == Some(d1), format!("{}", cst(&c8)?.ps));
+    {
+        let mut w = t.world.borrow_mut();
+        w.sq = all(d2, 9.0, 10.0, Some(9.8));
+        w.sq.insert(codes[2].clone(), sq(d2, 8.3, 10.0, Some(8.0))); // opens at the lower limit
+        w.sq_fail = true;
+    }
+    c8.open_day(d2)?;
+    t.world.borrow_mut().sq_calls = 0;
+    let calls = |t: &T| t.world.borrow().sq_calls;
+    c8.combo_sell_tick("09:30:02");
+    t.check("no attempt before 09:30:05", calls(t) == 0, String::new());
+    c8.combo_sell_tick("09:30:08");
+    c8.combo_sell_tick("09:34:50");
+    let e8 = count(&c8.c, "select count(*) from events where kind='error' and msg like 'combo_sell_open%'");
+    t.check("outage in the first minutes: nothing sold, errors logged, sale still pending", cst(&c8)?.pos.len() == nk && cst(&c8)?.ps.as_str() == Some(d1) && e8 == 2 && calls(t) == 6, format!("{e8} {}", calls(t)));
+    c8.combo_sell_tick("10:00:00");
+    c8.combo_sell_tick("10:00:03");
+    c8.combo_sell_tick("10:00:29");
+    let n1 = calls(t);
+    c8.combo_sell_tick("10:00:30");
+    t.check("after 09:35 one attempt per 30 seconds", n1 == 9 && calls(t) == 12, format!("{n1} {}", calls(t)));
+    t.world.borrow_mut().sq_fail = false;
+    c8.combo_sell_tick("10:20:00");
+    z = cst(&c8)?;
+    sl = ctrades(&c8, "where side='sell'")?;
+    t.check(
+        "late sale books the official open",
+        sl.len() == nk - 1 && sl.iter().all(|r| r.1 == 9.8 && r.5 == "09:30") && z.pos.keys().cloned().collect::<Vec<_>>() == vec![codes[2].clone()] && z.ps.as_str() == Some(d1),
+        format!("{}", sl.len()),
+    );
+    t.check("late sale is logged", exists(&c8.c, "select 1 from events where kind='warn' and msg like 'basket sale booked late at 10:20%'"), String::new());
+    t.session(&mut c8, d2, None, "15:00", 6.0, 1.0)?;
+    z = cst(&c8)?;
+    let last8: (f64, String) = c8.c.query_row("select price,time from combo_trades order by id desc", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    t.check("lower-limit open of that day still sold at the close", z.pos.is_empty() && z.ps.is_null() && last8 == (8.3, "15:00".to_string()), format!("{last8:?}"));
+    let tot8: f64 = c8.c.query_row("select sum(case side when 'buy' then -price*shares-fee else price*shares-fee end) from combo_trades", [], |r| r.get(0))?;
+    t.check("c8 cash equals the fills", (z.cash - (200000.0 + tot8)).abs() < 0.01, format!("{}", z.cash));
+    // c9 outage until after the close: the day's value is rewritten once the sale is booked
+    let (mut c9, _) = t.fresh()?;
+    with_list(&c9, &codes)?;
+    t.etf(6.6);
+    t.world.borrow_mut().sq = all(d1, 10.5, 10.0, None);
+    c9.open_day(d1)?;
+    x = t.session(&mut c9, d1, Some("13:40"), "15:00", 6.5, 1.0)?;
+    c9.close_day(&x)?;
+    t.world.borrow_mut().sq = all(d2, 9.0, 10.0, Some(9.8));
+    c9.open_day(d2)?;
+    x = t.session(&mut c9, d2, None, "15:00", 6.0, 1.0)?;
+    c9.close_day(&x)?;
+    let nv0: (f64, f64) = c9.c.query_row("select nav,mv from combo_nav where date=?", [d2], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    c9.combo_sell_tick("15:10:00");
+    let nv1: (f64, f64, String) = c9.c.query_row("select nav,mv,note from combo_nav where date=?", [d2], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    z = cst(&c9)?;
+    t.check(
+        "sale after the close rewrites the day value",
+        nv0.1 > 0.0 && nv1.1 == 0.0 && (nv1.0 - z.cash).abs() < 0.01 && nv1.2.is_empty() && z.pos.is_empty() && z.ps.is_null() && nv1.0 > nv0.0,
+        format!("{nv0:?} {nv1:?}"),
+    );
     // c7 stale list is flagged at the open
     let ct = bot::kv(&c1.c, "combo_today")?;
     t.check("stale list flagged", ct["stale"].as_bool() == Some(true) && ct["list_date"].as_str() == Some("2026-11-06"), String::new());

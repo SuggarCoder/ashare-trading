@@ -99,6 +99,8 @@ pub struct Bot {
     pub fault: Option<String>,
     night: Option<Child>,
     slots: Vec<String>,
+    /// second of the day of the last basket-sale attempt; -1 = none today
+    sell_try: i64,
 }
 
 impl Bot {
@@ -130,6 +132,7 @@ impl Bot {
             fault: None,
             night: None,
             slots: engine::slots(),
+            sell_try: -1,
         })
     }
 
@@ -178,6 +181,7 @@ impl Bot {
         self.day = Some(d.to_string());
         self.snaps.clear();
         self.skipped.clear();
+        self.sell_try = -1;
         self.contract = engine::front_contract(d);
         let rows: Vec<(f64, f64)> = {
             let mut st = self.c.prepare("select v2,o2 from days where date<? order by date")?;
@@ -642,6 +646,54 @@ impl Bot {
         Ok(())
     }
 
+    /// The basket sale books each name's official open, and the quote carries that price all day, so the sale is tried until it
+    /// is done: on every poll up to 09:35, every 30 seconds after that. Until 2026-12-07 it was only tried up to 09:35; a quote
+    /// outage in those minutes left the whole basket unsold for the day while the 510500 account had sold.
+    pub fn combo_sell_tick(&mut self, hms: &str) {
+        let day = self.today();
+        let due = matches!(self.kv("combo_pending_sell"), Ok(Value::String(ps)) if ps.as_str() < day.as_str());
+        if !due || hms < "09:30:05" {
+            return;
+        }
+        let sod = clock::hms_secs(hms).unwrap_or(0);
+        if hms > "09:35:00" && self.sell_try >= 0 && (0..30).contains(&(sod - self.sell_try)) {
+            return;
+        }
+        self.sell_try = sod;
+        let held = |s: &Bot| s.pos().map(|p| p.len()).unwrap_or(0);
+        let n0 = held(self);
+        self.safe("combo_sell_open", |s| s.combo_sell_open());
+        if hms >= "15:00:30" {
+            // a lower-limit open that was only found after the closing bar
+            self.safe("combo_sell_close", |s| s.combo_sell_close());
+        }
+        let n1 = held(self);
+        if n1 < n0 && hms > "09:35:00" {
+            self.log("warn", &format!("basket sale booked late at {} ({} names, at the official open)", &hms[..hms.len().min(5)], n0 - n1));
+            if self.kv("closed").ok().and_then(|v| v.as_str().map(|x| x == day)) == Some(true) {
+                // the day's value was already written with the holdings in it
+                self.safe("combo_nav_row", |s| s.combo_nav_row());
+            }
+            self.page();
+        }
+    }
+
+    /// the basket's value row of today from the last prices on record
+    fn combo_nav_row(&mut self) -> R<f64> {
+        let day = self.today();
+        let pos = self.pos()?;
+        let cash = self.combo_cash()?;
+        let px = self.kv("combo_px")?.as_object().cloned().unwrap_or_default();
+        let mut mv = 0.0;
+        for (code, h) in &pos {
+            let last = px.get(code).and_then(|p| p.get("px")).and_then(|v| v.as_f64()).filter(|v| *v != 0.0).or_else(|| h.get("price").and_then(|v| v.as_f64())).unwrap_or(0.0);
+            mv += h.get("shares").and_then(|v| v.as_f64()).unwrap_or(0.0) * last;
+        }
+        let note = if pos.is_empty() { String::new() } else { format!("{} 只", pos.len()) };
+        self.c.execute("insert or replace into combo_nav values(?,?,?,?,?)", params![day, cash, mv, cash + mv, note])?;
+        Ok(cash + mv)
+    }
+
     /// names waiting for today's close because they opened at the lower limit
     fn sell_close_codes(&self, day: &str) -> R<Vec<String>> {
         let df = self.kv("combo_sell_close")?;
@@ -707,22 +759,12 @@ impl Bot {
     fn combo_close_day(&mut self, below: bool) -> R<()> {
         let day = self.today();
         let pos = self.pos()?;
-        let cash = self.combo_cash()?;
         if !pos.is_empty() && below && self.kv("combo_pending_sell")?.is_null() {
             self.set("combo_pending_sell", json!(day))?;
         }
-        let px = match self.safe("combo_mark", |s| s.combo_mark(None)) {
-            Some(p) if !p.is_empty() => p,
-            _ => self.kv("combo_px")?.as_object().cloned().unwrap_or_default(),
-        };
-        let mut mv = 0.0;
-        for (code, h) in &pos {
-            let last = px.get(code).and_then(|p| p.get("px")).and_then(|v| v.as_f64()).filter(|v| *v != 0.0).or_else(|| h.get("price").and_then(|v| v.as_f64())).unwrap_or(0.0);
-            mv += h.get("shares").and_then(|v| v.as_f64()).unwrap_or(0.0) * last;
-        }
-        let note = if pos.is_empty() { String::new() } else { format!("{} 只", pos.len()) };
-        self.c.execute("insert or replace into combo_nav values(?,?,?,?,?)", params![day, cash, mv, cash + mv, note])?;
-        self.log("close", &format!("{day} basket nav {:.2}", cash + mv));
+        self.safe("combo_mark", |s| s.combo_mark(None)); // on a failure the last prices on record stand
+        let nav = self.combo_nav_row()?;
+        self.log("close", &format!("{day} basket nav {nav:.2}"));
         Ok(())
     }
 
@@ -797,9 +839,7 @@ impl Bot {
         }
         if hms.as_str() >= "09:30:05" {
             self.fill_sell(&q)?;
-            if hms.as_str() <= "09:35:00" {
-                self.safe("combo_sell_open", |s| s.combo_sell_open());
-            }
+            self.combo_sell_tick(&hms);
         }
         let sod = t.sod();
         for hm in self.slots.clone() {

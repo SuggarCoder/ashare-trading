@@ -38,7 +38,7 @@ say "3/8 settings"
 PORT=${IF_PORT:-$(grep -E '^IF_PORT=' .env | tail -1 | cut -d= -f2)}; PORT=${PORT:-8088}
 echo "page port $PORT"
 
-say "4/8 self-test (47 simulated checks, no network)"
+say "4/8 self-test (56 simulated checks, no network)"
 "$B" selftest | tail -1 | grep -q 'all passed' || { "$B" selftest | grep -v '^PASS' || true; echo "self-test FAILED, nothing was started"; exit 1; }
 echo "all passed"
 
