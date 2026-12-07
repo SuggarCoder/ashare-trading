@@ -5,12 +5,13 @@ Wants=network-online.target
 
 [Service]
 User=@USER@
-WorkingDirectory=@ROOT@/app
-Environment=PYTHONUNBUFFERED=1
-Environment=IF_WEB=@ROOT@/www
-ExecStart=@ROOT@/.venv/bin/python @ROOT@/app/daemon.py
+WorkingDirectory=@ROOT@
+Environment=IF_HOME=@ROOT@
+ExecStart=@ROOT@/bin/if-follow daemon
 Restart=always
 RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target

@@ -1,9 +1,8 @@
-.venv/
-.env
-app/data/
+target/
+bin/
+data/
 www/
 run/
-__pycache__/
-*.pyc
-*.log
+.env
 seed/panel/panel.npz
+seed/panel/panel.npz.tmp

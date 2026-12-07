@@ -1,0 +1,19 @@
+[package]
+name = "if-follow"
+version = "1.0.0"
+edition = "2021"
+description = "IF-follow paper trading: daemon, nightly stock list, seed tools"
+publish = false
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+ureq = "2"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+encoding_rs = "0.8"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 3
+debug = 1
+panic = "unwind"
